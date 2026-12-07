@@ -1626,19 +1626,33 @@ export function conversation(chatId, { onBack, channelId = null, embedded = fals
     text.addEventListener("keydown", (e) => { if (e.key === "Escape" && replying) { e.stopPropagation(); setReply(null); } });
     const emojiBtn = h("button", { type: "button", class: "tool-btn", "aria-label": "Add emoji", title: "Emoji" }, icon("smile"));
     emojiBtn.addEventListener("click", () => openEmojiPicker(emojiBtn, (e) => insertAtCursor(text, e), { keepOpen: true }));
-    /* Voice messages: press the mic, talk, press send */
-    const micBtn = h("button", { type: "button", class: "tool-btn mic-btn", "aria-label": "Record a voice message", title: "Voice message" }, icon("mic"));
+    /* Voice messages. Hold the mic: it records while you hold, let go to send, slide to the trash to throw it away.
+       A quick tap starts a recording that keeps going on its own (with a trash and a send button). */
+    const micBtn = h("button", { type: "button", class: "tool-btn mic-btn", "aria-label": "Record a voice message (hold to record)", title: "Hold to record, tap to keep recording" }, icon("mic"));
     const recTime = h("span", { class: "rec-time", text: "0:00" });
     const recBars = h("div", { class: "rec-bars" });
-    const recCancel = h("button", { type: "button", class: "tool-icon", "aria-label": "Cancel recording", title: "Cancel" }, icon("trash"));
+    // a trash can whose lid opens
+    const trashSvg = () => {
+      const s = icon("trash");
+      s.innerHTML = '<g class="rt-lid"><path d="M4 7h16M9 7V4h6v3"/></g><path d="M6 7l1 13h10l1-13M10 11v6M14 11v6"/>';
+      return s;
+    };
+    const recCancel = h("button", { type: "button", class: "tool-icon rec-trash", "aria-label": "Cancel recording", title: "Throw away" }, trashSvg());
     const recSend = h("button", { type: "button", class: "send-btn", "aria-label": "Send voice message" }, icon("send"));
-    const recBar = h("div", { class: "rec-bar", hidden: true }, recCancel, h("span", { class: "rec-dot" }), recTime, recBars, h("span", { class: "rec-hint", text: "up to 2:00" }), recSend);
-    let recording = null;
+    const recHint = h("span", { class: "rec-hint", text: "up to 2:00" });
+    const holdMic = h("span", { class: "rec-holdmic", "aria-hidden": "true" }, icon("mic"));
+    const recBar = h("div", { class: "rec-bar", hidden: true }, recCancel, h("span", { class: "rec-dot" }), recTime, recBars, recHint, recSend, holdMic);
+    let recording = null, starting = false, hold = null;
     const inputRow = h("div", { class: "convo-input" }, picker.button, emojiBtn, text, micBtn, send);
-    const showRec = (on) => { recBar.hidden = !on; inputRow.hidden = on; };
-    micBtn.addEventListener("click", async () => {
+    const showRec = (on) => {
+      recBar.hidden = !on; inputRow.hidden = on;
+      if (!on) { recBar.classList.remove("holding", "armed", "tossing"); recBar.style.removeProperty("--drag"); holdMic.style.transform = ""; recHint.textContent = "up to 2:00"; }
+    };
+    const begin = async () => {
       showErr("");
       recBars.replaceChildren();
+      recTime.textContent = "0:00";
+      starting = true;
       try {
         recording = await startRecording({
           onTick: (secs, level) => {
@@ -1651,10 +1665,44 @@ export function conversation(chatId, { onBack, channelId = null, embedded = fals
       } catch (ex) {
         showErr(ex.message || "Couldn’t start recording.");
       }
-    });
-    recCancel.addEventListener("click", () => { recording?.cancel(); recording = null; showRec(false); });
-    stopRecording = () => { recording?.cancel(); recording = null; };
-    recSend.addEventListener("click", async () => {
+      starting = false;
+      return recording;
+    };
+    // Throw it away: the recording flies into the trash, the lid shuts, the can gives a little shake
+    let tossing = false;
+    const toss = (from) => {
+      recording?.cancel(); recording = null;
+      if (tossing) return;
+      if (recBar.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return showRec(false);
+      tossing = true;
+      recBar.classList.remove("armed"); recBar.classList.add("tossing");
+      const start = (from || recBar.querySelector(".rec-dot")).getBoundingClientRect();
+      const can = recCancel.getBoundingClientRect();
+      const blob = h("span", { class: "rec-toss" }, icon("mic"));
+      document.body.append(blob);
+      const size = 34;
+      const x0 = start.left + start.width / 2 - size / 2, y0 = start.top + start.height / 2 - size / 2;
+      const x1 = can.left + can.width / 2 - size / 2, y1 = can.top + can.height / 2 - size / 2 + 2;
+      const lift = Math.min(70, 30 + Math.abs(x1 - x0) * 0.25);
+      blob.style.left = x0 + "px"; blob.style.top = y0 + "px";
+      recCancel.classList.add("open");
+      const fly = blob.animate([
+        { transform: "translate(0,0) scale(1) rotate(0)", opacity: 1 },
+        { transform: `translate(${(x1 - x0) * 0.55}px, ${y1 - y0 - lift}px) scale(0.8) rotate(-140deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${x1 - x0}px, ${y1 - y0 - 6}px) scale(0.45) rotate(-260deg)`, opacity: 1, offset: 0.85 },
+        { transform: `translate(${x1 - x0}px, ${y1 - y0 + 8}px) scale(0.2) rotate(-300deg)`, opacity: 0 },
+      ], { duration: 520, easing: "cubic-bezier(.45,.05,.55,.95)", fill: "forwards" });
+      fly.onfinish = () => {
+        blob.remove();
+        recCancel.classList.remove("open");
+        recCancel.animate([{ transform: "rotate(0)" }, { transform: "rotate(-12deg)" }, { transform: "rotate(9deg)" }, { transform: "rotate(-5deg)" }, { transform: "rotate(0)" }], { duration: 380, easing: "ease-out" });
+        setTimeout(() => {
+          const out = recBar.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(6px) scale(.98)" }], { duration: 180, easing: "ease-in" });
+          out.onfinish = () => { tossing = false; if (!recording) showRec(false); };
+        }, 300);
+      };
+    };
+    const sendRec = async () => {
       if (!recording) return;
       recSend.disabled = recCancel.disabled = true;
       const r = recording;
@@ -1675,7 +1723,67 @@ export function conversation(chatId, { onBack, channelId = null, embedded = fals
       }
       recSend.disabled = recCancel.disabled = false;
       showRec(false);
+    };
+    // Holding the mic
+    const TAP = 350;
+    const endHold = () => {
+      removeEventListener("pointermove", onHoldMove, true);
+      removeEventListener("pointerup", onHoldUp, true);
+      removeEventListener("pointercancel", onHoldCancel, true);
+      hold = null;
+    };
+    const armAt = () => {
+      // how far left you slide before it's over the trash
+      const a = holdMic.getBoundingClientRect(), c = recCancel.getBoundingClientRect();
+      const far = (a.left + a.width / 2) - (c.left + c.width / 2);
+      return { arm: Math.max(70, Math.min(150, far * 0.45)), max: Math.max(80, far - 48) };
+    };
+    function onHoldMove(e) {
+      if (!hold || e.pointerId !== hold.id || !recording || !recBar.classList.contains("holding")) return;
+      const { arm, max } = hold.max || (hold.max = armAt());
+      const dx = Math.max(-max, Math.min(0, e.clientX - hold.x));
+      holdMic.style.transform = `translateX(${dx}px)`;
+      recBar.style.setProperty("--drag", String(Math.min(1, -dx / arm)));
+      const armed = -dx >= arm;
+      if (armed !== recBar.classList.contains("armed")) { recBar.classList.toggle("armed", armed); recCancel.classList.toggle("open", armed); if (armed) navigator.vibrate?.(12); }
+    }
+    function onHoldUp(e) {
+      if (!hold || e.pointerId !== hold.id) return;
+      const quick = performance.now() - hold.t < TAP;
+      endHold();
+      if (!recording) { if (!starting) showRec(false); return; } // still asking for the microphone: it keeps recording on its own
+      if (quick || !recBar.classList.contains("holding")) { recBar.classList.remove("holding"); recHint.textContent = "up to 2:00"; holdMic.style.transform = ""; return; } // a tap: keep recording, with trash and send
+      if (recBar.classList.contains("armed")) return toss(holdMic);
+      recBar.classList.remove("holding");
+      sendRec();
+    }
+    function onHoldCancel(e) { if (hold && e.pointerId === hold.id) { endHold(); recBar.classList.remove("holding", "armed"); holdMic.style.transform = ""; } }
+    micBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+    micBtn.addEventListener("pointerdown", async (e) => {
+      if (e.button !== 0 || recording || starting || tossing) return;
+      e.preventDefault();
+      hold = { id: e.pointerId, x: e.clientX, t: performance.now(), max: null };
+      addEventListener("pointermove", onHoldMove, true);
+      addEventListener("pointerup", onHoldUp, true);
+      addEventListener("pointercancel", onHoldCancel, true);
+      const holdRef = hold;
+      const r = await begin();
+      if (!r) { if (hold === holdRef) endHold(); return; }
+      if (hold === holdRef) {
+        // still holding: switch to hold mode; the finger's spot now is where the mic sits
+        recBar.classList.add("holding");
+        recHint.textContent = "‹ Slide to the trash to cancel";
+        hold.max = null;
+        const m = holdMic.getBoundingClientRect();
+        hold.x = Math.max(hold.x, m.left + m.width / 2 - 10);
+        navigator.vibrate?.(10);
+      }
     });
+    // keyboard (Enter / Space): start a recording that keeps going
+    micBtn.addEventListener("click", (e) => { if (e.detail === 0 && !recording && !starting) begin(); });
+    recCancel.addEventListener("click", () => toss());
+    stopRecording = () => { endHold(); recording?.cancel(); recording = null; };
+    recSend.addEventListener("click", sendRec);
     const stickerBtn = h("button", { type: "button", class: "tool-btn", "aria-label": "Stickers", title: "Stickers" }, icon("sticker"));
     const sendExtra = async (body, what) => {
       try {

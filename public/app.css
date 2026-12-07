@@ -8346,3 +8346,37 @@ a.hashtag:hover, a.hashtag:focus-visible { color: #ff7ab9; text-shadow: 0 0 14px
 .mini-profile.mp-hover .mp-av .avatar { width: 64px !important; height: 64px !important; font-size: 1.6rem; }
 .mini-profile.mp-hover .mp-bio { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mini-profile.mp-hover .mp-av { margin-top: -34px; border-width: 4px; }
+
+/* =========================================================
+   Voice messages: hold the mic to record, slide to the trash to throw it away
+   ========================================================= */
+.mic-btn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rec-bar { position: relative; touch-action: none; }
+.rec-holdmic { display: none; }
+.rec-bar.holding .send-btn { display: none; }
+.rec-bar.holding .rec-holdmic {
+  display: grid; place-items: center; flex-shrink: 0; width: 46px; height: 46px; margin: -8px -4px -8px 0;
+  border-radius: 50%; background: var(--pink); color: #000; position: relative; z-index: 2;
+  box-shadow: 0 0 0 0 rgba(255, 79, 163, .55); animation: holdPulse 1.3s ease-out infinite;
+  transition: background .15s, transform .05s linear;
+}
+.rec-holdmic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes holdPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 79, 163, .55); } 100% { box-shadow: 0 0 0 14px rgba(255, 79, 163, 0); } }
+.rec-bar.holding .rec-hint { display: inline; color: var(--muted); white-space: nowrap; opacity: calc(1 - var(--drag, 0) * 1.4); animation: hintNudge 1.6s ease-in-out infinite; }
+@keyframes hintNudge { 50% { transform: translateX(-5px); } }
+.rec-bar.holding .rec-bars { opacity: calc(1 - var(--drag, 0) * .8); }
+.rec-bar.holding .rec-trash { transform: scale(calc(1 + var(--drag, 0) * .35)); color: color-mix(in srgb, var(--error) calc(var(--drag, 0) * 100%), var(--muted)); transition: transform .1s, color .1s; }
+.rec-bar.armed .rec-trash { color: var(--error); transform: scale(1.45); }
+.rec-bar.armed .rec-holdmic { background: var(--error); animation: none; }
+.rec-trash { transform-origin: 50% 85%; }
+.rec-trash .rt-lid { transform-box: fill-box; transform-origin: 0% 100%; transition: transform .2s cubic-bezier(.3, 1.4, .5, 1); }
+.rec-trash.open .rt-lid { transform: translate(-1px, -2px) rotate(-38deg); }
+.rec-bar.tossing .rec-trash { color: var(--error); transform: scale(1.3); }
+.rec-bar.tossing .rec-dot, .rec-bar.tossing .rec-time, .rec-bar.tossing .rec-bars, .rec-bar.tossing .rec-hint, .rec-bar.tossing .send-btn, .rec-bar.tossing .rec-holdmic { opacity: 0; transition: opacity .15s; }
+.rec-toss {
+  position: fixed; z-index: 10000; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--pink); color: #000; pointer-events: none; box-shadow: 0 4px 14px rgba(255, 79, 163, .45);
+}
+.rec-toss svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 640px) { .rec-bar.holding .rec-hint { display: inline; font-size: .74rem; } .rec-bar.holding .rec-time { min-width: 34px; } }
+@media (prefers-reduced-motion: reduce) { .rec-bar.holding .rec-holdmic, .rec-bar.holding .rec-hint { animation: none; } }
